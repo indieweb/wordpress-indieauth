@@ -64,7 +64,9 @@ class Test_External_User_Token extends WP_UnitTestCase {
 		add_filter( 'http_request_host_is_external', $external, 10, 2 );
 
 		$method = new ReflectionMethod( External_User_Token::class, 'refresh_token' );
-		$method->setAccessible( true );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$method->setAccessible( true );
+		}
 		$method->invoke( new External_User_Token( 1 ), $token );
 
 		remove_filter( 'http_request_host_is_external', $external, 10 );
