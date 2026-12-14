@@ -156,16 +156,19 @@ class IndieAuth {
 	 * @param \WP_User $user The user whose password was reset.
 	 */
 	public static function revoke_user_tokens( $user ) {
-		foreach ( array( '_indieauth_token_', '_indieauth_refresh_' ) as $prefix ) {
-			$tokens = new Token_User( $prefix, $user->ID );
+		foreach ( Tokens::TYPES as $type ) {
+			$tokens = new Tokens( $type, $user->ID );
 			foreach ( array_keys( $tokens->get_all() ) as $key ) {
 				$tokens->revoke( $key );
 			}
 		}
 
-		// Authorization codes that were not exchanged yet.
-		$codes = new Token_User( '_indieauth_code_', $user->ID );
-		$codes->destroy_all();
+		// Authorization codes that were not exchanged yet, and the tokens another
+		// site of the network still keeps in user meta.
+		foreach ( array_merge( array( '_indieauth_code_' ), array_values( Tokens::LEGACY_PREFIXES ) ) as $prefix ) {
+			$legacy = new Token_User( $prefix, $user->ID );
+			$legacy->destroy_all();
+		}
 	}
 
 	/**
@@ -180,6 +183,7 @@ class IndieAuth {
 
 		new Authorize();
 		Clients::init();
+		Tokens::init();
 		new Web_Signin();
 
 		if ( \WP_DEBUG ) {
@@ -421,11 +425,11 @@ class IndieAuth {
 	 * Expires authorization codes in the event any are left in the system.
 	 */
 	public static function expires() {
-		$t = new Token_User( '_indieauth_token_' );
-		$t->get_all();
+		foreach ( Tokens::TYPES as $type ) {
+			$t = new Tokens( $type );
+			$t->get_all();
+		}
 		$t = new Token_User( '_indieauth_code_' );
-		$t->get_all();
-		$t = new Token_User( '_indieauth_refresh_' );
 		$t->get_all();
 		if ( INDIEAUTH_TICKET_ENDPOINT ) {
 			$t = new External_User_Token();

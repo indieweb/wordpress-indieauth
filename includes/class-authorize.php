@@ -362,7 +362,7 @@ class Authorize {
 	 * @return array|OAuth_Response Return either the token information or an OAuth Error Object.
 	 */
 	public function verify_access_token( $token ) {
-		$tokens = new Token_User( '_indieauth_token_' );
+		$tokens = new Tokens( 'access' );
 		$return = $tokens->get( $token );
 		if ( empty( $return ) ) {
 			// Not logged here, the token may belong to another plugin. Logged in rest_request_after_callbacks() if the request fails.
@@ -377,9 +377,15 @@ class Authorize {
 		if ( is_oauth_error( $return ) ) {
 			return $return;
 		}
+		// Stored at most once per hour, so not every request writes to the database.
+		$stale = empty( $return['last_accessed'] ) || $return['last_accessed'] < time() - HOUR_IN_SECONDS;
+
 		$return['last_accessed'] = time();
 		$return['last_ip']       = isset( $_SERVER['REMOTE_ADDR'] ) ? \sanitize_text_field( \wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
-		$tokens->update( $token, $return );
+		if ( $stale ) {
+			$tokens->set_user( $return['user'] );
+			$tokens->update( $token, $return );
+		}
 		if ( array_key_exists( 'exp', $return ) ) {
 			$return['expires_in'] = $return['exp'] - time();
 		}

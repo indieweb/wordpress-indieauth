@@ -209,6 +209,9 @@ Project and support maintained on github at [indieweb/wordpress-indieauth](https
 * Do not offer or issue scopes the user cannot use, for example `create` for a subscriber. Scopes that only need `read`, like `profile`, are not affected (#147)
 * Revoke all tokens of a user when the password is reset. A password change in the profile keeps them (#133)
 * Require `client_id` when refreshing a token, as the IndieAuth specification does, and reject and destroy a refresh token used by a different client. Tokens received through a ticket send their `client_id` when refreshing, if the issuer provided one (#366)
+* Store access and refresh tokens as a private post type instead of user meta. Existing tokens keep working and are moved when they are used or listed (#232)
+* Deprecate `Token\Generic::renew()` and `Token\Generic::noexpire()`, use the same methods of `IndieAuth\Tokens`
+* Fix "Last Accessed" in the token list, it was never stored. It is updated at most once per hour
 
 ### 5.1.0
 
