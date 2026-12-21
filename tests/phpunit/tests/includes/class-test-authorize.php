@@ -323,6 +323,46 @@ class Test_Authorize extends WP_UnitTestCase {
 		$this->assertEquals( 200, $response->get_status() );
 	}
 
+	/**
+	 * Forgets the current user, as at the start of a request, and fails instead of
+	 * exhausting memory if determining the user starts over (#388).
+	 */
+	private function start_request_without_current_user() {
+		wp_set_current_user( 0 );
+		$GLOBALS['current_user'] = null;
+		$depth                   = 0;
+		add_filter(
+			'determine_current_user',
+			function ( $user_id ) use ( &$depth ) {
+				if ( ++$depth > 10 ) {
+					throw new RuntimeException( 'determine_current_user recursed.' );
+				}
+				return $user_id;
+			},
+			1
+		);
+	}
+
+	// A token lookup must not ask who the current user is, as that asks for the token again (#388).
+	public function test_valid_token_does_not_recurse_while_determining_the_user() {
+		$token = self::set_token();
+		$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $token;
+		$authorize = new Indieauth_Authorize();
+		$authorize->load();
+		$this->start_request_without_current_user();
+		$this->assertSame( self::$author_id, wp_get_current_user()->ID );
+	}
+
+	public function test_unknown_token_does_not_recurse_while_determining_the_user() {
+		$this->register_test_routes();
+		$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . str_repeat( 'ab', 32 );
+		$authorize = new Indieauth_Authorize();
+		$authorize->load();
+		$this->start_request_without_current_user();
+		$response = rest_do_request( new WP_REST_Request( 'GET', '/indieauth-test/1.0/protected' ) );
+		$this->assertEquals( 401, $response->get_status() );
+	}
+
 	// Tests map_meta_cap for standard permissions
 	public function test_publish_posts_with_scopes() {				
 		add_filter( 'indieauth_scopes', 
