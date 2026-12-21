@@ -1,8 +1,18 @@
 <div class="notices">
 	<?php
 	$redirect_scheme = \IndieAuth\get_redirect_uri_scheme( $redirect_uri );
+	$redirect_notice = '';
 	if ( $redirect_scheme && ! in_array( $redirect_scheme, array( 'http', 'https' ), true ) ) {
 		// A custom scheme has no domain to compare, so the mismatch notice would be misleading.
+		$redirect_notice = 'custom-scheme';
+	} elseif (
+		wp_parse_url( $client_id, PHP_URL_HOST ) !== wp_parse_url( $redirect_uri, PHP_URL_HOST )
+		// A redirect the client itself publishes is what the specification asks for, so it is not a mismatch.
+		&& ! \IndieAuth\Rest\Authorization_Controller::is_published_redirect_uri( $client_id, $redirect_uri )
+	) {
+		$redirect_notice = 'mismatch';
+	}
+	if ( 'custom-scheme' === $redirect_notice ) {
 		?>
 	<p class="notice notice-warning redirect custom-scheme">
 		<strong> 📱
@@ -16,7 +26,7 @@
 		</strong>
 	</p>
 		<?php
-	} elseif ( wp_parse_url( $client_id, PHP_URL_HOST ) !== wp_parse_url( $redirect_uri, PHP_URL_HOST ) ) {
+	} elseif ( 'mismatch' === $redirect_notice ) {
 		?>
 	<p class="notice notice-error redirect">
 		<strong> ⚠️  <?php esc_html_e( 'The redirect URL this app is using does not match the domain of the client ID.', 'indieauth' ); ?> </strong>
