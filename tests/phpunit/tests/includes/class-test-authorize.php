@@ -351,8 +351,13 @@ class Test_Authorize extends WP_UnitTestCase {
 		$authorize->load();
 		$this->start_request_without_current_user();
 		$this->assertSame( self::$author_id, wp_get_current_user()->ID );
-	}
 
+		// A request through the REST server succeeds and is made by the token's user.
+		$this->start_request_without_current_user();
+		$response = rest_do_request( new WP_REST_Request( 'GET', '/wp/v2/users/me' ) );
+		$this->assertEquals( 200, $response->get_status() );
+		$this->assertSame( self::$author_id, $response->get_data()['id'] );
+	}
 	public function test_unknown_token_does_not_recurse_while_determining_the_user() {
 		$this->register_test_routes();
 		$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . str_repeat( 'ab', 32 );
