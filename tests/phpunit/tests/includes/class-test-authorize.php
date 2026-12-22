@@ -368,6 +368,18 @@ class Test_Authorize extends WP_UnitTestCase {
 		$this->assertEquals( 401, $response->get_status() );
 	}
 
+	// A token that is still in user meta is found with a user query, which asks for the current user too (#388).
+	public function test_legacy_token_does_not_recurse_while_determining_the_user() {
+		$this->markTestSkipped( 'Known gap, not fixed here: looking up a user-meta token still recurses without a current user (#388).' );
+		$legacy = new Token_User( '_indieauth_token_', self::$author_id );
+		$token  = $legacy->set( array( 'issued_by' => rest_url( 'indieauth/1.0/token' ) ) + static::$test_token );
+		$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $token;
+		$authorize = new Indieauth_Authorize();
+		$authorize->load();
+		$this->start_request_without_current_user();
+		$this->assertSame( self::$author_id, wp_get_current_user()->ID );
+	}
+
 	// Tests map_meta_cap for standard permissions
 	public function test_publish_posts_with_scopes() {				
 		add_filter( 'indieauth_scopes', 
