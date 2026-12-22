@@ -467,12 +467,7 @@ class Authorization_Controller extends \WP_REST_Controller {
 		}
 
 		if ( ! $valid ) {
-			foreach ( self::get_client_redirect_uris( $client_id ) as $published ) {
-				if ( self::same_redirect_uri( $redirect_uri, $published ) ) {
-					$valid = true;
-					break;
-				}
-			}
+			$valid = self::is_published_redirect_uri( $client_id, $redirect_uri );
 		}
 
 		/**
@@ -488,6 +483,25 @@ class Authorization_Controller extends \WP_REST_Controller {
 		return (bool) \apply_filters( 'indieauth_verify_redirect_uri', $valid, $redirect_uri, $client_id );
 	}
 
+	/**
+	 * Whether the client itself publishes the redirect_uri.
+	 *
+	 * Compared with the redirect URLs in the client metadata, scheme without
+	 * case and the rest exactly. This does not check for the same origin or a
+	 * loopback redirect.
+	 *
+	 * @param string $client_id    The client identifier URL.
+	 * @param string $redirect_uri The redirect URI to look for.
+	 * @return bool Whether the client publishes the redirect URI.
+	 */
+	public static function is_published_redirect_uri( $client_id, $redirect_uri ) {
+		foreach ( self::get_client_redirect_uris( $client_id ) as $published ) {
+			if ( self::same_redirect_uri( $redirect_uri, $published ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
 	/**
 	 * Compare a redirect_uri with one published by the client.
 	 *

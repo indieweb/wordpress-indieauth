@@ -672,4 +672,158 @@ class Test_Authorization_Controller extends WP_UnitTestCase {
 		$this->assertFalse( $this->get_auth_code( $code ) );
 	}
 
+
+	/**
+	 * Render the consent screen and return the HTML.
+	 *
+	 * @param string   $client_id    The client identifier URL.
+	 * @param string   $redirect_uri The redirect URI.
+	 * @param string   $scope        The requested scope, "create" for the authorize form and "profile" for the authenticate form.
+	 * @param string[] $published    Redirect URLs the client publishes.
+	 * @return string The rendered HTML.
+	 */
+	protected function render_consent( $client_id, $redirect_uri, $scope = 'create', $published = array() ) {
+		wp_set_current_user( self::$author_id );
+		Client_Taxonomy::add_client( $client_id, 'Example App' );
+		$published_uris = function () use ( $published ) {
+			return $published;
+		};
+		add_filter( 'pre_indieauth_client_redirect_uris', $published_uris );
+		$_GET = array(
+			'client_id'     => $client_id,
+			'redirect_to'   => $redirect_uri,
+			'scope'         => $scope,
+			'state'         => 'abc123',
+			'response_type' => 'code',
+		);
+		ob_start();
+		( new Authorization_Controller() )->authorize();
+		$output = ob_get_clean();
+		$_GET   = array();
+		remove_filter( 'pre_indieauth_client_redirect_uris', $published_uris );
+		return $output;
+	}
+	// A cross-host redirect the client publishes is not reported as a mismatch.
+	public function test_no_redirect_warning_for_published_cross_host_redirect() {
+		foreach ( array( 'create', 'profile' ) as $scope ) {
+			$output = $this->render_consent( 'https://app.example.com/', 'https://other.example.net/redirect', $scope, array( 'https://other.example.net/redirect' ) );
+			$this->assertStringContainsString( 'name="redirect_uri"', $output, $scope );
+			$this->assertStringNotContainsString( 'notice notice-error redirect', $output, $scope );
+		}
+	}
+	// A cross-host redirect that only a filter approved keeps the warning.
+	public function test_redirect_warning_for_cross_host_redirect_approved_by_filter() {
+		add_filter( 'indieauth_verify_redirect_uri', '__return_true' );
+		foreach ( array( 'create', 'profile' ) as $scope ) {
+			$output = $this->render_consent( 'https://app.example.com/', 'https://other.example.net/redirect', $scope );
+			$this->assertStringContainsString( 'notice notice-error redirect', $output, $scope );
+		}
+		remove_filter( 'indieauth_verify_redirect_uri', '__return_true' );
+	}
+	// A plugin can remove the redirect notice.
+	public function test_redirect_notice_filter_can_remove_notice() {
+		$none = '__return_empty_string';
+		add_filter( 'indieauth_verify_redirect_uri', '__return_true' );
+		$output = $this->render_consent( 'https://app.example.com/', 'https://other.example.net/cb' );
+		$this->assertStringContainsString( 'notice notice-error redirect', $output, 'Without the filter the notice shows.' );
+		add_filter( 'indieauth_redirect_notice', $none );
+		$output = $this->render_consent( 'https://app.example.com/', 'https://other.example.net/cb' );
+		remove_filter( 'indieauth_redirect_notice', $none );
+		remove_filter( 'indieauth_verify_redirect_uri', '__return_true' );
+		$this->assertStringNotContainsString( 'notice notice-error redirect', $output );
+	}
+	// A plugin can pick another notice and receives the redirect and client.
+	public function test_redirect_notice_filter_can_change_notice_and_gets_arguments() {
+		$args   = array();
+		$change = function ( $notice, $redirect_uri, $client_id ) use ( &$args ) {
+			$args = array( $notice, $redirect_uri, $client_id );
+			return 'mismatch';
+		};
+		add_filter( 'indieauth_redirect_notice', $change, 10, 3 );
+		$output = $this->render_consent( 'https://app.example.com/', 'https://app.example.com/cb' );
+		remove_filter( 'indieauth_redirect_notice', $change, 10 );
+		$this->assertSame( array( '', 'https://app.example.com/cb', 'https://app.example.com/' ), $args );
+		$this->assertStringContainsString( 'notice notice-error redirect', $output );
+	}
+	// An unknown notice name shows no notice.
+	public function test_redirect_notice_filter_unknown_value_shows_no_notice() {
+		$unknown = function () {
+			return 'unknown';
+		};
+		add_filter( 'indieauth_verify_redirect_uri', '__return_true' );
+		add_filter( 'indieauth_redirect_notice', $unknown );
+		$output = $this->render_consent( 'https://app.example.com/', 'https://other.example.net/cb' );
+		remove_filter( 'indieauth_redirect_notice', $unknown );
+		remove_filter( 'indieauth_verify_redirect_uri', '__return_true' );
+		$this->assertStringNotContainsString( 'notice notice-error redirect', $output );
+	}
+	// The filter sees the default notice name.
+	public function test_redirect_notice_filter_default_values() {
+		$seen    = array();
+		$capture = function ( $notice ) use ( &$seen ) {
+			$seen[] = $notice;
+			return $notice;
+		};
+		add_filter( 'indieauth_redirect_notice', $capture );
+		$this->render_consent( 'https://app.example.com/', 'com.example.app:/cb', 'create', array( 'com.example.app:/cb' ) );
+		$this->render_consent( 'http://localhost:8080/', 'http://127.0.0.1:53821/cb' );
+		remove_filter( 'indieauth_redirect_notice', $capture );
+		$this->assertSame( array( 'custom-scheme', 'mismatch' ), $seen );
+	}
+	// A redirect on the client's own host has no warning.
+	public function test_no_redirect_warning_for_same_origin_redirect() {
+		$output = $this->render_consent( 'https://app.example.com/', 'https://app.example.com/redirect' );
+		$this->assertStringNotContainsString( 'notice notice-error redirect', $output );
+	}
+	// A loopback redirect on another host name than a loopback client is still flagged.
+	public function test_redirect_warning_for_loopback_host_mismatch() {
+		$output = $this->render_consent( 'http://localhost:8080/', 'http://127.0.0.1:53821/cb' );
+		$this->assertStringContainsString( 'notice notice-error redirect', $output );
+	}
+	// A published custom scheme redirect still gets the custom scheme notice.
+	public function test_custom_scheme_notice_for_published_redirect() {
+		$output = $this->render_consent( 'https://app.example.com/', 'com.example.app:/cb', 'create', array( 'com.example.app:/cb' ) );
+		$this->assertStringContainsString( 'custom-scheme', $output );
+		$this->assertStringNotContainsString( 'notice notice-error redirect', $output );
+	}
+	public function test_is_published_redirect_uri() {
+		$published = function () {
+			return array( 'https://other.example.net/cb', 'com.example.app:/cb', array( 'https://x.example/' ), 5 );
+		};
+		add_filter( 'pre_indieauth_client_redirect_uris', $published );
+		$client = 'https://app.example.com/';
+		$this->assertTrue( Authorization_Controller::is_published_redirect_uri( $client, 'https://other.example.net/cb' ) );
+		$this->assertTrue( Authorization_Controller::is_published_redirect_uri( $client, 'COM.EXAMPLE.APP:/cb' ) );
+		$this->assertFalse( Authorization_Controller::is_published_redirect_uri( $client, 'https://other.example.net/other' ) );
+		$this->assertFalse( Authorization_Controller::is_published_redirect_uri( $client, 'https://other.example.net/cb/' ) );
+		$this->assertFalse( Authorization_Controller::is_published_redirect_uri( $client, 'https://x.example/' ) );
+		remove_filter( 'pre_indieauth_client_redirect_uris', $published );
+	}
+	// A published loopback redirect gets the soft notice, not the mismatch error.
+	public function test_loopback_notice_for_published_loopback_redirect() {
+		foreach ( array( 'create', 'profile' ) as $scope ) {
+			$output = $this->render_consent( 'https://app.example.com/', 'http://127.0.0.1:53682/callback', $scope, array( 'http://127.0.0.1:53682/callback' ) );
+			$this->assertStringContainsString( 'notice notice-warning redirect loopback', $output, $scope );
+			$this->assertStringContainsString( 'program running on this computer', $output, $scope );
+			$this->assertStringNotContainsString( 'notice notice-error redirect', $output, $scope );
+		}
+	}
+	// A loopback redirect that is not published (filter approved) keeps the error.
+	public function test_loopback_redirect_not_published_keeps_error() {
+		add_filter( 'indieauth_verify_redirect_uri', '__return_true' );
+		$output = $this->render_consent( 'https://app.example.com/', 'http://127.0.0.1:53682/callback' );
+		remove_filter( 'indieauth_verify_redirect_uri', '__return_true' );
+		$this->assertStringContainsString( 'notice notice-error redirect', $output );
+		$this->assertStringNotContainsString( 'redirect loopback', $output );
+	}
+	// A published non-loopback redirect on another host gets no loopback notice.
+	public function test_no_loopback_notice_for_published_remote_redirect() {
+		$output = $this->render_consent( 'https://app.example.com/', 'https://other.example.net/cb', 'create', array( 'https://other.example.net/cb' ) );
+		$this->assertStringNotContainsString( 'redirect loopback', $output );
+	}
+	// A published IPv6 loopback redirect gets the soft notice.
+	public function test_loopback_notice_for_published_ipv6_loopback_redirect() {
+		$output = $this->render_consent( 'https://app.example.com/', 'http://[::1]:53682/callback', 'create', array( 'http://[::1]:53682/callback' ) );
+		$this->assertStringContainsString( 'notice notice-warning redirect loopback', $output );
+	}
 }
