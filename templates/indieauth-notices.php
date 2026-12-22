@@ -19,6 +19,15 @@
 	) {
 		$redirect_notice = 'mismatch';
 	}
+	/**
+	 * Filter the notice shown about the redirect URL on the consent screen.
+	 *
+	 * @param string $redirect_notice The notice name, such as 'custom-scheme' or 'mismatch', or an empty string for no notice.
+	 *                                Any other value shows no notice.
+	 * @param string $redirect_uri    The redirect URI.
+	 * @param string $client_id       The client identifier URL.
+	 */
+	$redirect_notice = (string) apply_filters( 'indieauth_redirect_notice', $redirect_notice, $redirect_uri, $client_id );
 	if ( 'custom-scheme' === $redirect_notice ) {
 		?>
 	<p class="notice notice-warning redirect custom-scheme">
