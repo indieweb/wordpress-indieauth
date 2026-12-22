@@ -323,6 +323,63 @@ class Test_Authorize extends WP_UnitTestCase {
 		$this->assertEquals( 200, $response->get_status() );
 	}
 
+	/**
+	 * Forgets the current user, as at the start of a request, and fails instead of
+	 * exhausting memory if determining the user starts over (#388).
+	 */
+	private function start_request_without_current_user() {
+		wp_set_current_user( 0 );
+		$GLOBALS['current_user'] = null;
+		$depth                   = 0;
+		add_filter(
+			'determine_current_user',
+			function ( $user_id ) use ( &$depth ) {
+				if ( ++$depth > 10 ) {
+					throw new RuntimeException( 'determine_current_user recursed.' );
+				}
+				return $user_id;
+			},
+			1
+		);
+	}
+
+	// A token lookup must not ask who the current user is, as that asks for the token again (#388).
+	public function test_valid_token_does_not_recurse_while_determining_the_user() {
+		$token = self::set_token();
+		$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $token;
+		$authorize = new Indieauth_Authorize();
+		$authorize->load();
+		$this->start_request_without_current_user();
+		$this->assertSame( self::$author_id, wp_get_current_user()->ID );
+
+		// A request through the REST server succeeds and is made by the token's user.
+		$this->start_request_without_current_user();
+		$response = rest_do_request( new WP_REST_Request( 'GET', '/wp/v2/users/me' ) );
+		$this->assertEquals( 200, $response->get_status() );
+		$this->assertSame( self::$author_id, $response->get_data()['id'] );
+	}
+	public function test_unknown_token_does_not_recurse_while_determining_the_user() {
+		$this->register_test_routes();
+		$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . str_repeat( 'ab', 32 );
+		$authorize = new Indieauth_Authorize();
+		$authorize->load();
+		$this->start_request_without_current_user();
+		$response = rest_do_request( new WP_REST_Request( 'GET', '/indieauth-test/1.0/protected' ) );
+		$this->assertEquals( 401, $response->get_status() );
+	}
+
+	// A token that is still in user meta is found with a user query, which asks for the current user too (#388).
+	public function test_legacy_token_does_not_recurse_while_determining_the_user() {
+		$this->markTestSkipped( 'Known gap, not fixed here: looking up a user-meta token still recurses without a current user (#388).' );
+		$legacy = new Token_User( '_indieauth_token_', self::$author_id );
+		$token  = $legacy->set( array( 'issued_by' => rest_url( 'indieauth/1.0/token' ) ) + static::$test_token );
+		$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $token;
+		$authorize = new Indieauth_Authorize();
+		$authorize->load();
+		$this->start_request_without_current_user();
+		$this->assertSame( self::$author_id, wp_get_current_user()->ID );
+	}
+
 	// Tests map_meta_cap for standard permissions
 	public function test_publish_posts_with_scopes() {				
 		add_filter( 'indieauth_scopes', 

@@ -185,18 +185,21 @@ class Tokens {
 			return null;
 		}
 
-		$posts = \get_posts(
-			array(
-				'post_type'              => self::POST_TYPE,
-				'post_status'            => $this->status,
-				'name'                   => $name,
-				'posts_per_page'         => 1,
-				'no_found_rows'          => true,
-				'update_post_term_cache' => false,
+		/*
+		 * Not WP_Query: it calls get_current_user_id(), and this runs while the current
+		 * user is being determined, so a query would start that over and never end.
+		 */
+		global $wpdb;
+		$id   = $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->prepare(
+				"SELECT ID FROM {$wpdb->posts} WHERE post_type = %s AND post_status = %s AND post_name = %s LIMIT 1",
+				self::POST_TYPE,
+				$this->status,
+				$name
 			)
 		);
-
-		return $posts ? $posts[0] : null;
+		$post = $id ? \get_post( (int) $id ) : null;
+		return $post instanceof \WP_Post ? $post : null;
 	}
 
 	/**
