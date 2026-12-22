@@ -749,4 +749,31 @@ class Test_Authorization_Controller extends WP_UnitTestCase {
 		$this->assertFalse( Authorization_Controller::is_published_redirect_uri( $client, 'https://x.example/' ) );
 		remove_filter( 'pre_indieauth_client_redirect_uris', $published );
 	}
+	// A published loopback redirect gets the soft notice, not the mismatch error.
+	public function test_loopback_notice_for_published_loopback_redirect() {
+		foreach ( array( 'create', 'profile' ) as $scope ) {
+			$output = $this->render_consent( 'https://app.example.com/', 'http://127.0.0.1:53682/callback', $scope, array( 'http://127.0.0.1:53682/callback' ) );
+			$this->assertStringContainsString( 'notice notice-warning redirect loopback', $output, $scope );
+			$this->assertStringContainsString( 'program running on this computer', $output, $scope );
+			$this->assertStringNotContainsString( 'notice notice-error redirect', $output, $scope );
+		}
+	}
+	// A loopback redirect that is not published (filter approved) keeps the error.
+	public function test_loopback_redirect_not_published_keeps_error() {
+		add_filter( 'indieauth_verify_redirect_uri', '__return_true' );
+		$output = $this->render_consent( 'https://app.example.com/', 'http://127.0.0.1:53682/callback' );
+		remove_filter( 'indieauth_verify_redirect_uri', '__return_true' );
+		$this->assertStringContainsString( 'notice notice-error redirect', $output );
+		$this->assertStringNotContainsString( 'redirect loopback', $output );
+	}
+	// A published non-loopback redirect on another host gets no loopback notice.
+	public function test_no_loopback_notice_for_published_remote_redirect() {
+		$output = $this->render_consent( 'https://app.example.com/', 'https://other.example.net/cb', 'create', array( 'https://other.example.net/cb' ) );
+		$this->assertStringNotContainsString( 'redirect loopback', $output );
+	}
+	// A published IPv6 loopback redirect gets the soft notice.
+	public function test_loopback_notice_for_published_ipv6_loopback_redirect() {
+		$output = $this->render_consent( 'https://app.example.com/', 'http://[::1]:53682/callback', 'create', array( 'http://[::1]:53682/callback' ) );
+		$this->assertStringContainsString( 'notice notice-warning redirect loopback', $output );
+	}
 }

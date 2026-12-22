@@ -6,6 +6,13 @@
 		// A custom scheme has no domain to compare, so the mismatch notice would be misleading.
 		$redirect_notice = 'custom-scheme';
 	} elseif (
+		\IndieAuth\is_loopback_url( $redirect_uri )
+		&& wp_parse_url( $client_id, PHP_URL_HOST ) !== wp_parse_url( $redirect_uri, PHP_URL_HOST )
+		&& \IndieAuth\Rest\Authorization_Controller::is_published_redirect_uri( $client_id, $redirect_uri )
+	) {
+		// A published loopback redirect, RFC 8252 section 7.3, returns to a program on this computer.
+		$redirect_notice = 'loopback';
+	} elseif (
 		wp_parse_url( $client_id, PHP_URL_HOST ) !== wp_parse_url( $redirect_uri, PHP_URL_HOST )
 		// A redirect the client itself publishes is what the specification asks for, so it is not a mismatch.
 		&& ! \IndieAuth\Rest\Authorization_Controller::is_published_redirect_uri( $client_id, $redirect_uri )
@@ -22,6 +29,16 @@
 				esc_html__( 'This app will return you to an application on your device using the %s: scheme. Only continue if you started this sign-in from that application.', 'indieauth' ),
 				'<code>' . esc_html( $redirect_scheme ) . '</code>'
 			);
+		?>
+		</strong>
+	</p>
+		<?php
+	} elseif ( 'loopback' === $redirect_notice ) {
+		?>
+	<p class="notice notice-warning redirect loopback">
+		<strong> 💻
+		<?php
+			esc_html_e( 'This app will return you to a program running on this computer. Only continue if you started this sign-in from that program.', 'indieauth' );
 		?>
 		</strong>
 	</p>
